@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseEventDate, parseTime, datesIn, schedule, checkIn,
+  formDate, parseEventDate, parseTime, datesIn, schedule, checkIn,
   addEvent, removeEvent, listEvents, parseEvents, mySignups, locationLink
 } from "../src/logic.js";
 
@@ -66,12 +66,32 @@ test("an event that runs past midnight stays open until it ends", () => {
   assert.equal(schedule(cfg, la(25, 1, 0)).active, null);
 });
 
-test("members are told when check-in opens, and nothing is read or written early", async () => {
+test("before check-in opens: known players are signed up for the next event, new ones get the form", async () => {
+  const cfg = { ...base(), events: [NIGHT], colEvent: "Event", formUrl: "https://forms.example/x" };
+  const sheet = (rows) => ({
+    ported: [],
+    async readSignups() { return { header: ["Name", "Discord", "Event"], rows: rows.map((r, i) => ({ _line: i + 2, ...r })) }; },
+    async portRow(row, opts) { this.ported.push({ row, ...opts }); return 9; }
+  });
+  const known = sheet([{ Name: "Ari", Discord: "ari", Event: "10/16" }]);
+  const early = await checkIn(known, cfg, { id: "1", username: "ari" }, la(23, 12));
+  assert.match(early, /not open yet/);
+  assert.match(early, /opens at \*\*6:00 PM\*\*/);
+  assert.match(early, /signed you up as \*\*Ari\*\*/);
+  assert.equal(known.ported[0].event, "Friday, October 23rd");
+
+  const signed = sheet([{ Name: "Ari", Discord: "ari", Event: "Friday, October 23rd" }]);
+  assert.match(await checkIn(signed, cfg, { id: "1", username: "ari" }, la(23, 12)), /You are signed up for it/);
+  assert.equal(signed.ported.length, 0);
+
+  const stranger = sheet([{ Name: "Ari", Discord: "ari", Event: "10/16" }]);
+  assert.match(await checkIn(stranger, cfg, { id: "2", username: "newbie" }, la(23, 12)), /not signed up yet[\s\S]*Sign up here: <https:\/\/forms\.example\/x>/);
+  assert.equal(stranger.ported.length, 0);
+});
+
+test("with no events ahead, check-in reads nothing", async () => {
   const cfg = { ...base(), events: [NIGHT] };
   const sheet = { async readSignups() { throw new Error("must not read the sheet"); } };
-  const early = await checkIn(sheet, cfg, { id: "1", username: "ari" }, la(23, 12));
-  assert.match(early, /not open right now/);
-  assert.match(early, /opens at \*\*6:00 PM\*\*/);
   const none = await checkIn(sheet, base(), { id: "1", username: "ari" }, la(23, 12));
   assert.match(none, /no upcoming events/);
   const after = await checkIn(sheet, cfg, { id: "1", username: "ari" }, la(23, 22));
@@ -261,3 +281,11 @@ test("the events list shows each event's location", () => {
   assert.doesNotMatch(out.split("\n").find((l) => l.includes("Oct 30")), /📍/);
 });
 
+
+test("auto signups write the date the way the form does, and it reads back", () => {
+  assert.equal(formDate("2026-11-13"), "Friday, November 13th");
+  assert.equal(formDate("2026-12-01"), "Tuesday, December 1st");
+  assert.equal(formDate("2026-12-12"), "Saturday, December 12th");
+  assert.equal(formDate("2026-12-22"), "Tuesday, December 22nd");
+  assert.deepEqual([...datesIn(formDate("2026-11-13"), "America/Los_Angeles", la(20, 12))], ["2026-11-13"]);
+});

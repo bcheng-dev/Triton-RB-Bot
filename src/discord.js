@@ -82,7 +82,8 @@ export async function guildRoles(botToken, guildId) {
 function panelButtons(opensMinutes, { signupUrl, feedbackUrl, rankingsUrl } = {}) {
   return [
     { emoji: "✅", label: "Check in", style: 3, id: "rb:checkin",
-      help: `marks you present at the event. Works from ${opensMinutes} minutes before the event starts until it ends.` },
+      help: `marks you present at the event. Works from ${opensMinutes} minutes before the event starts until it ends. ` +
+        "Been to an event before but forgot to sign up? Press it anyway and it signs you up." },
     { emoji: "❓", label: "Am I in?", style: 2, id: "rb:status",
       help: "tells you if you're already checked in." },
     { emoji: "📅", label: "Events", style: 2, id: "rb:events",

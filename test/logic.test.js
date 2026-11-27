@@ -33,6 +33,8 @@ function stubSheet(rows, header = ["Name", "Discord"]) {
         .forEach((a) => (a[5] === "undo" ? out.delete(String(a[6])) : out.set(String(a[6]), a[2])));
       return out;
     },
+    ported: [],
+    async portRow(row, opts) { this.ported.push({ row, ...opts }); return 100 + this.ported.length; },
     async markRow(h, line, p) { this.marks.push({ line, ...p }); },
     async logAttendance(row) { this.appended.push(row); }
   };
@@ -196,15 +198,35 @@ test("a reworded event question: answers under either header count", async () =>
   ], ["Name", "Discord", EVENT_COL, NEW_COL]);
   assert.match(await checkIn(s, both, { id: "1", username: "oldform" }), /checked in for tonight as \*\*Old\*\*/);
   assert.match(await checkIn(s, both, { id: "2", username: "newform" }), /checked in for tonight as \*\*New\*\*/);
-  assert.match(await checkIn(s, both, { id: "3", username: "other" }), /signed up, but not for/);
+  assert.match(await checkIn(s, both, { id: "3", username: "other" }), /signed you up with your details from before/);
 });
 
-test("signed up for another date is told so, with the form link", async () => {
+test("signed up for another date: signed up for tonight from those details and checked in", async () => {
   const s = stubSheet([{ Name: "Ari", Discord: "arimain", [EVENT_COL]: "1/1/2099" }], ["Name", "Discord", EVENT_COL]);
   const out = await checkIn(s, dated, { id: "1", username: "arimain" });
-  assert.match(out, /signed up, but not for/);
-  assert.match(out, /https:\/\/forms\.example\/x/);
-  assert.equal(s.marks.length, 0);
+  assert.match(out, /signed you up with your details from before and checked you in as \*\*Ari\*\*/);
+  assert.equal(s.ported.length, 1);
+  assert.equal(s.ported[0].row.Name, "Ari");
+  assert.match(s.ported[0].event, /^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}(st|nd|rd|th)$/);
+  assert.deepEqual(s.marks.map((m) => m.line), [101], "the check-in goes on the new row");
+  assert.equal(s.appended[0][7], "signed up at check-in");
+  assert.match(await checkIn(s, dated, { id: "1", username: "arimain" }), /already checked in/);
+  assert.equal(s.ported.length, 1, "a second press does not sign them up again");
+});
+
+test("the same person's duplicate signups are not ambiguous; different names still are", async () => {
+  const dup = stubSheet([{ Name: "Ari", Discord: "arimain" }, { Name: "ari", Discord: "@arimain" }]);
+  assert.match(await checkIn(dup, cfg, { id: "1", username: "arimain" }), /checked in for tonight as \*\*ari\*\*/);
+  assert.equal(dup.marks[0].line, 3, "the latest row");
+  const two = stubSheet([{ Name: "Ari", Discord: "arimain" }, { Name: "Bea", Discord: "arimain" }]);
+  assert.match(await checkIn(two, cfg, { id: "1", username: "arimain" }), /Found 2 signup rows/);
+});
+
+test("somebody the bot has never seen is sent to the signup form", async () => {
+  const s = stubSheet([{ Name: "Ari", Discord: "arimain", [EVENT_COL]: md(TODAY) }], ["Name", "Discord", EVENT_COL]);
+  const out = await checkIn(s, dated, { id: "9", username: "newbie" });
+  assert.match(out, /not in the system yet\. Sign up here: <https:\/\/forms\.example\/x>/);
+  assert.equal(s.ported.length, 0);
 });
 
 test("an organizer can still check in somebody who picked another date, and is told", async () => {

@@ -18,7 +18,7 @@ Free tier is 100,000 requests a day. A 40-person event uses about 40.
 |---|---|
 | `/rb-bot` | anyone: the panel, with a guide to every button, as a private reply |
 | `/panel` | officers: post that panel in the channel for everyone, to pin; also refreshes every server's commands right away. `PANEL_FOR_EVERYONE = "true"` opens it to every member |
-| **Check in** button | the normal path, one click, private reply |
+| **Check in** button | the normal path, one click, private reply. Somebody not signed up for the event but signed up for an earlier one (found by Discord account, as always) is signed up from those details: checked in too if check-in is open, or just signed up for the next event if it has not opened yet. Somebody the bot has never seen is sent to the signup form |
 | **Am I in?** button | whether they are already down for tonight |
 | **Events** button, `/events` | upcoming events, when check-in opens, the form link |
 | **My signups** button, `/mysignups` | every upcoming event with ✅ or ❌ for whether you signed up |

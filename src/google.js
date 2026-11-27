@@ -136,16 +136,26 @@ export class Sheet {
   /** Copy a signup from an old form's tab onto the current tab, under the current
       tab's own columns, so its check-in lands there with everyone else's. Returns the
       new row's number. Call after readSignups. */
-  async portRow(row) {
+  async portRow(row, { event, timestamp } = {}) {
     const tab = this.cfg.signupTab;
     const header = this.headers?.get(tab) || [];
     if (!header.length) throw new Error(`the ${tab} tab has no header row`);
     const values = header.map((h) => String(row[h] ?? ""));
-    // The old form asked for the event under another question; carry the answer over
-    // so the copy still counts for the same date.
     const eventCols = String(this.cfg.colEvent || "").split("|").map((c) => c.trim()).filter(Boolean);
-    const answer = eventCols.map((c) => String(row[c] ?? "").trim()).find(Boolean) || "";
-    header.forEach((h, i) => { if (eventCols.includes(h) && !values[i].trim()) values[i] = answer; });
+    if (event) {
+      // A new signup for another event, made from somebody's earlier one: their
+      // details, this event's date, a fresh timestamp, and no old check-in mark.
+      header.forEach((h, i) => {
+        if (eventCols.includes(h)) values[i] = event;
+        if (h === this.cfg.colChecked) values[i] = "";
+        if (timestamp && /^timestamp$/i.test(h)) values[i] = timestamp;
+      });
+    } else {
+      // The old form asked for the event under another question; carry the answer
+      // over so the copy still counts for the same date.
+      const answer = eventCols.map((c) => String(row[c] ?? "").trim()).find(Boolean) || "";
+      header.forEach((h, i) => { if (eventCols.includes(h) && !values[i].trim()) values[i] = answer; });
+    }
     const res = await this.call(
       `/values/${encodeURIComponent(`${q(tab)}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { method: "POST", body: JSON.stringify({ values: [values] }) }

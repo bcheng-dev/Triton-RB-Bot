@@ -197,11 +197,37 @@ const signUpHint = (cfg) => (cfg.formUrl ? ` Sign up here: <${cfg.formUrl}>` : "
     signed up again on the new form) is matched to the current form's row. The rules
     stay findRow's: still exactly one row, by ID or handle. */
 function findSignup(rows, who, cols) {
-  const hit = findRow(rows, who, cols);
-  if (hit.status !== "ambiguous" || !hit.rows.some((r) => r._old)) return hit;
-  const fresh = findRow(rows.filter((r) => !r._old), who, cols);
-  return fresh.status === "matched" ? fresh : hit;
+  let hit = findRow(rows, who, cols);
+  if (hit.status === "ambiguous" && hit.rows.some((r) => r._old)) {
+    const fresh = findRow(rows.filter((r) => !r._old), who, cols);
+    if (fresh.status === "matched") return fresh;
+  }
+  // The same person sent the form twice: every row points at their account and
+  // carries the same name. Use their latest. Rows under different names stay
+  // ambiguous, since somebody may have typed another person's handle.
+  if (hit.status === "ambiguous") {
+    const names = new Set(hit.rows.map((r) => normName(r[cols.name])));
+    if (names.size === 1 && !names.has("")) {
+      const fresh = hit.rows.filter((r) => !r._old);
+      return { status: "matched", row: (fresh.length ? fresh : hit.rows).at(-1), by: hit.by };
+    }
+  }
+  return hit;
 }
+
+/** "2026-11-13" as the form writes it: "Friday, November 13th". */
+export function formDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long" })
+    .formatToParts(new Date(Date.UTC(y, m - 1, d)));
+  const part = (t) => day.find((p) => p.type === t).value;
+  const th = d % 10 === 1 && d !== 11 ? "st" : d % 10 === 2 && d !== 12 ? "nd" : d % 10 === 3 && d !== 13 ? "rd" : "th";
+  return `${part("weekday")}, ${part("month")} ${d}${th}`;
+}
+
+/** Sign somebody up for `date` from their earlier signup. Returns the new row. */
+const autoSignup = (sheet, cfg, row, date) =>
+  sheet.portRow(row, { event: formDate(date), timestamp: stamp(cfg.tz) });
 
 /** Of several rows, the one on the current form if exactly one is. */
 const onlyFresh = (list) => {
@@ -214,11 +240,7 @@ const onlyFresh = (list) => {
 export async function checkIn(sheet, cfg, who, now = new Date()) {
   const s = schedule(cfg, now);
   if (!s.active) {
-    if (s.next) {
-      const d = describe(s.next);
-      return `Check-in is not open right now. The next event is **${d.when}**, and check-in opens at **${d.opens}**.` +
-        (linkFor(s.next.ev) ? `\n${linkFor(s.next.ev)}` : "");
-    }
+    if (s.next) return earlyCheckIn(sheet, cfg, who, s.next, now);
     return "Check-in is not open: no upcoming events are scheduled. An organizer can add one with `/event-add`.";
   }
 
@@ -235,10 +257,21 @@ export async function checkIn(sheet, cfg, who, now = new Date()) {
   const { rows, byDate } = rowsFor(header, all, cfg, date, now);
   const hit = findSignup(rows, who, cols);
 
-  // Signed up, just not for tonight: say that, rather than "no signup found".
-  if (hit.status === "none" && byDate && findRow(all, who, cols).status !== "none") {
-    return `You are signed up, but not for the **${describe(s.active).when}** event.` +
-      `${signUpHint(cfg)}\n\nOr ask an organizer to run \`/checkin-for\` for you.`;
+  // Not signed up for tonight, but signed up before: the bot already knows them,
+  // so sign them up from their earlier details and check them in.
+  if (hit.status === "none" && byDate) {
+    const known = findSignup(all, who, cols);
+    if (known.status === "matched") {
+      await sheet.ensureAttendanceTab();
+      const nm = known.row[cfg.colName] || who.username;
+      if ((await sheet.alreadyIn(date)).has(who.id)) {
+        return `You are already checked in for tonight as **${nm}**. Nothing more to do.`;
+      }
+      const line = await autoSignup(sheet, cfg, known.row, date);
+      await sheet.markRow(header, line, { checkedValue: date, discordId: who.id });
+      await sheet.logAttendance([stamp(cfg.tz), date, nm, who.id, who.username, known.by, line, "signed up at check-in"]);
+      return `You were not signed up for tonight, so I signed you up with your details from before and checked you in as **${nm}**. 🎉`;
+    }
   }
 
   if (hit.status === "ambiguous") {
@@ -247,11 +280,12 @@ export async function checkIn(sheet, cfg, who, now = new Date()) {
 
   if (hit.status === "none") {
     const near = (hit.rows || []).map((r) => r[cfg.colName]).filter(Boolean);
-    let t = `I could not find a signup for you.\n\nYour Discord is **${who.username}** (ID \`${who.id}\`). The sheet matches on what you typed in the Discord box on the form, so if you wrote something else there, that is the mismatch.`;
+    let t = `I could not find a signup for you, so you are not in the system yet.${signUpHint(cfg)} Then press **Check in** again.\n\n` +
+      `Your Discord is **${who.username}** (ID \`${who.id}\`). The sheet matches on what you typed in the Discord box on the form, so if you signed up before under something else, that is the mismatch.`;
     if (near.length) {
       t += `\n\nThere ${near.length === 1 ? "is a signup" : "are signups"} under **${near.join("**, **")}**, but ${near.length === 1 ? "its" : "their"} Discord box does not point at your account, so I cannot safely use ${near.length === 1 ? "it" : "them"}.`;
     }
-    return t + `\n\nAsk an organizer to run \`/checkin-for\` for you, or fill in the form and try again.${signUpHint(cfg)}`;
+    return t + "\n\nOr ask an organizer to run `/checkin-for` for you.";
   }
 
   const row = hit.row;
@@ -273,6 +307,36 @@ export async function checkIn(sheet, cfg, who, now = new Date()) {
     (hit.by === "handle"
       ? `\n\nI matched you by your Discord handle and have saved your account ID to the sheet, so next event is instant.`
       : "");
+}
+
+/** Check in pressed before check-in opens. Somebody the bot knows (signed up for
+    an earlier event under this Discord account) is signed up for the next event on
+    the spot; somebody already signed up is told so; somebody new gets the form. */
+async function earlyCheckIn(sheet, cfg, who, next, now) {
+  const d = describe(next);
+  const head = `Check-in is not open yet. The next event is **${d.when}**, and check-in opens at **${d.opens}**.` +
+    (linkFor(next.ev) ? `\n${linkFor(next.ev)}` : "");
+  const cols = { name: cfg.colName, discord: cfg.colDiscord, verifiedId: cfg.colVerifiedId };
+  const previousTab = cfg.signupTab;
+  cfg.signupTab = next.ev.tab || cfg.defaultTab;
+  try {
+    const { header, rows: all } = await sheet.readSignups();
+    if (!header.includes(cfg.colName) || !header.includes(cfg.colDiscord)) return head;
+    const { rows, byDate } = rowsFor(header, all, cfg, next.ev.date, now);
+    if (findSignup(rows, who, cols).status !== "none") {
+      return `${head}\n\nYou are signed up for it. Press **Check in** again once check-in opens.`;
+    }
+    const known = byDate ? findSignup(all, who, cols) : { status: "none" };
+    if (known.status === "matched") {
+      await autoSignup(sheet, cfg, known.row, next.ev.date);
+      return `${head}\n\nYou were not signed up yet, so I signed you up as **${known.row[cfg.colName] || who.username}** ` +
+        "with your details from before. Press **Check in** again once check-in opens.";
+    }
+    return `${head}\n\nYou are not signed up yet, and I do not have your details from an earlier event.` +
+      `${signUpHint(cfg) || " Ask an organizer for the signup form."}`;
+  } finally {
+    cfg.signupTab = previousTab;
+  }
 }
 
 export async function amIIn(sheet, cfg, who, now = new Date()) {
