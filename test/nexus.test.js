@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCsv, ledgerRows, balanceFor, myNexus, shopView, shopConfirm, shopRedeem, isTheirs, BROKE } from "../src/nexus.js";
+import { parseCsv, ledgerRows, balanceFor, myNexus, shopView, shopConfirm, shopRedeem, isTheirs, BROKE, awardCheckedIn } from "../src/nexus.js";
 
 const cfg = { colName: "Name", colDiscord: "Discord", colVerifiedId: "Discord ID (verified)",
               mmrSheetId: "sheet", rankingsUrl: "https://example.com/" };
@@ -67,7 +67,8 @@ function fakeMmr({ ledger = [], shop } = {}) {
     async listTabs() { return Object.keys(tabs); },
     async putValues(range, values) { tabs[/'(.+)'/.exec(range)[1]] = values; },
     async putFormula(range, f) { this.formulas[range] = f; },
-    async appendRow(tab, row) { this.appended.push(row); tabs[tab].push(row); }
+    async appendRow(tab, row) { this.appended.push(row); tabs[tab].push(row); },
+    async appendRows(tab, rows) { rows.forEach((r) => this.appendRow(tab, r)); }
   };
 }
 const brian = { id: "303203396788289537", username: "penguinstacy" };
@@ -163,4 +164,26 @@ test("two redemptions at the same moment cannot take a balance below zero", asyn
   const mine = mmr.tabs["Nexus Ledger"].filter((r) => String(r[4]).startsWith("Nexus Shop #mine"));
   assert.deepEqual(mine.map((r) => r[2]), [-3, 3], "the overspend is refunded");
   assert.match(mine[1][3], /^Refund: Pack/);
+});
+
+test("/nexus-award gives everyone checked in that day the points, once", async () => {
+  const mmr = fakeMmr({ ledger: [] });
+  let people = [{ name: "Ann Lee", id: "11" }, { name: "Bo Kim", id: "" }];
+  const signupSheet = { async ensureAttendanceTab() {}, async checkedInPeople(d) { return d === "2026-11-13" ? people : []; } };
+  const c = { ...cfg, tz: "America/Los_Angeles" };
+  const out = await awardCheckedIn(signupSheet, mmr, c, { points: 2, date: "11/13", by: "brian" }, new Date(Date.UTC(2026, 10, 14, 20)));
+  assert.match(out, /Gave \*\*2 Nexus Points\*\* to 2 players checked in for 2026-11-13 \(Checked in\)/);
+  assert.deepEqual(mmr.appended.map((r) => [r[1], r[2], r[4], r[5]]),
+    [["Ann Lee", 2, "Check-in award 2026-11-13: Checked in", "11"], ["Bo Kim", 2, "Check-in award 2026-11-13: Checked in", ""]]);
+
+  // Again: nobody new, nothing added. A late check-in gets theirs only.
+  assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 2, date: "11/13", by: "brian" }), /already got \*\*Checked in\*\*/);
+  people = people.concat([{ name: "Cy Ng", id: "33" }]);
+  assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 2, date: "11/13", by: "brian" }), /to 1 player[\s\S]*Skipped 2/);
+  assert.equal(mmr.appended.length, 3);
+
+  // A different reason is its own award.
+  assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 1, date: "11/13", reason: "Volunteered", by: "brian" }), /to 3 players/);
+  assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 0, date: "11/13", by: "brian" }), /other than 0/);
+  assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 2, date: "12/25", by: "brian" }), /Nobody is checked in/);
 });

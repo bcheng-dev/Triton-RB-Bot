@@ -170,6 +170,10 @@ export function describe(x) {
 /** The date check-ins are filed under: the current event's, else today. */
 const dayOf = (cfg, now) => currentEvent(cfg, now)?.ev.date || eventDate(cfg.tz, now);
 
+/** The event date an organizer means: the date they typed, else the current event's. */
+export const eventDay = (cfg, date, now = new Date()) =>
+  date ? parseEventDate(date, cfg.tz, now) : dayOf(cfg, now);
+
 /** Point the sheet at the current event's signup tab. Call before reading signups. */
 export function applyEvents(cfg, events, now = new Date()) {
   cfg.events = events;

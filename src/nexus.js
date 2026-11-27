@@ -7,7 +7,7 @@
    ledger as a negative row. Without that, the bot can still show balances through
    the sheet's public CSV export, but cannot redeem anything. */
 import { findRow, normName, normHandle, memberKeys } from "./match.js";
-import { eventDate } from "./logic.js";
+import { eventDate, eventDay } from "./logic.js";
 
 export const LEDGER_TAB = "Nexus Ledger";
 export const SHOP_TAB = "Nexus Shop";
@@ -327,4 +327,48 @@ export async function shopRedeem(sheet, mmr, cfg, who, customId, nonce, getCsv =
       "Show this message to an officer at the next event to collect it.")],
     components: []
   };
+}
+
+/* ---------- Officers: points for everyone checked in ---------- */
+
+/** /nexus-award: give every player checked in for an event the same points. The
+    rows carry Source "Check-in award <date>: <reason>", so running it again for the
+    same date and reason only reaches players who checked in since: nobody is paid
+    twice. A different reason is a separate award. */
+export async function awardCheckedIn(sheet, mmr, cfg, { points, date, reason, by }, now = new Date()) {
+  if (!mmr) return "Nexus Points are not set up on this bot yet (MMR_SHEET_ID is missing).";
+  const n = Number(points);
+  if (!Number.isFinite(n) || n === 0) return "Give a number of points other than 0, like `2`, or `-1` to take some away.";
+  const day = eventDay(cfg, date, now);
+  if (!day) return `I could not read the date "${date}". Use something like \`11/13\` or \`2026-11-13\`.`;
+  const why = String(reason || "").trim() || "Checked in";
+
+  await sheet.ensureAttendanceTab();
+  const people = await sheet.checkedInPeople(day);
+  if (!people.length) return `Nobody is checked in for ${day}, so no points were given.`;
+
+  const ledger = await loadLedger(mmr, cfg.mmrSheetId);
+  if (!ledger?.writable) return ledger ? CANT_WRITE : "There is no Nexus Ledger tab on the Triton MMR sheet yet.";
+  const tag = `Check-in award ${day}: ${why}`;
+  const got = ledger.rows.filter((r) => r.source === tag);
+  const already = (p) => got.some((r) => (p.id && isTheirs(r.discordId, { id: p.id, username: "" })) ||
+    (!r.discordId && normName(r.player) === normName(p.name)));
+  const due = people.filter((p) => !already(p));
+  if (!due.length) return `Everyone checked in for ${day} already got **${why}**. Nothing was added.`;
+
+  const rows = due.map((p) => {
+    const v = { date: day, player: p.name, points: n, reason: `${why} (given by ${by})`, source: tag, "discord id": p.id };
+    return ledger.header.map((h) => v[h.trim().toLowerCase()] ?? "");
+  });
+  try {
+    await mmr.appendRows(LEDGER_TAB, rows);
+  } catch (err) {
+    if (String(err.message) === "SHEET_FORBIDDEN") return CANT_WRITE;
+    throw err;
+  }
+  await ensureBalances(mmr);
+  const skipped = people.length - due.length;
+  return `${n > 0 ? "Gave" : "Took"} **${pts(Math.abs(n))}** ${n > 0 ? "to" : "from"} ${due.length} player${due.length === 1 ? "" : "s"} checked in for ${day} (${why}).` +
+    (skipped ? `\nSkipped ${skipped} who already got this award.` : "") +
+    `\n${due.map((p) => p.name).sort().join(", ")}`.slice(0, 1500);
 }

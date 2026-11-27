@@ -3,7 +3,7 @@
    so a new command goes live with a deploy and nobody needs the bot token. */
 
 const MANAGE_EVENTS = String(1n << 33n);
-const STRING = 3, USER = 6;
+const STRING = 3, USER = 6, NUMBER = 10;
 
 const who = [
   { name: "member", description: "Their Discord account", type: USER },
@@ -43,6 +43,13 @@ export const commandList = ({ panelForEveryone = false } = {}) => [
     default_member_permissions: MANAGE_EVENTS, options: who },
   { name: "attendance", description: "Who is checked in for the event (organizers)", type: 1,
     default_member_permissions: MANAGE_EVENTS },
+  { name: "nexus-award", description: "Give Nexus Points to everyone checked in for an event (organizers)", type: 1,
+    default_member_permissions: MANAGE_EVENTS,
+    options: [
+      { name: "points", description: "Points each, like 2. Negative takes points away", type: NUMBER, required: true },
+      { name: "date", description: "Event date, like 11/13. Leave blank for the current or latest event", type: STRING },
+      { name: "reason", description: "Shown in the ledger, like Volunteered. Defaults to Checked in", type: STRING, max_length: 80 }
+    ] },
   { name: "signups", description: "Who signed up for an event (organizers)", type: 1,
     default_member_permissions: MANAGE_EVENTS,
     options: [

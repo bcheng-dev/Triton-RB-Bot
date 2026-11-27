@@ -310,6 +310,28 @@ export class Sheet {
 
   /** Discord IDs checked in for this date. Rows are replayed in order, so an "undo"
       row cancels the check-in before it. */
+  /** Who is checked in for this date, as { name, id } (id may be blank for an
+      organizer check-in by name). Same replay as checkinsFor: an undo cancels. */
+  async checkedInPeople(eventDate) {
+    const data = await this.call(`/values/${encodeURIComponent(`${q(this.cfg.attendanceTab)}!A2:G`)}`);
+    const out = new Map();
+    (data.values || []).forEach((r) => {
+      if (String(r[1] ?? "").trim() !== eventDate) return;
+      const line = String(r[6] ?? "").trim();
+      if (String(r[5] ?? "").trim() === "undo") out.delete(line);
+      else out.set(line, { name: String(r[2] ?? "").trim(), id: String(r[3] ?? "").trim() });
+    });
+    return [...out.values()];
+  }
+
+  /** Add several rows at the bottom of a tab in one call. */
+  async appendRows(tab, rows) {
+    await this.call(
+      `/values/${encodeURIComponent(`${q(tab)}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { method: "POST", body: JSON.stringify({ values: rows }) }
+    );
+  }
+
   async alreadyIn(eventDate) {
     const data = await this.call(`/values/${encodeURIComponent(`${q(this.cfg.attendanceTab)}!A2:F`)}`);
     const seen = new Set();
