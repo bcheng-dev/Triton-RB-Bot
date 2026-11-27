@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCsv, ledgerRows, balanceFor, myNexus, shopView, shopConfirm, shopRedeem, isTheirs, BROKE, awardCheckedIn } from "../src/nexus.js";
+import { parseCsv, ledgerRows, balanceFor, myNexus, shopView, shopConfirm, shopRedeem, isTheirs, BROKE, awardCheckedIn, enrollCheckedIn } from "../src/nexus.js";
 
 const cfg = { colName: "Name", colDiscord: "Discord", colVerifiedId: "Discord ID (verified)",
               mmrSheetId: "sheet", rankingsUrl: "https://example.com/" };
@@ -186,4 +186,17 @@ test("/nexus-award gives everyone checked in that day the points, once", async (
   assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 1, date: "11/13", reason: "Volunteered", by: "brian" }), /to 3 players/);
   assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 0, date: "11/13", by: "brian" }), /other than 0/);
   assert.match(await awardCheckedIn(signupSheet, mmr, c, { points: 2, date: "12/25", by: "brian" }), /Nobody is checked in/);
+});
+
+test("/nexus-enroll adds checked-in players who are not on the ledger, at 0 points", async () => {
+  const mmr = fakeMmr({ ledger: [
+    ["11/12", "test", "5", "", "", "penguinstacy"],
+    ["2026-11-13", "Ann Lee", "3", "Top 5 (#1)", "event", ""]
+  ] });
+  const people = [{ name: "Ann Lee", id: "11" }, { name: "Bo Kim", id: "22" }, { name: "test", id: brian.id, username: "penguinstacy" }, { name: "Bo Kim", id: "22" }];
+  const s = { async ensureAttendanceTab() {}, async checkedInPeople() { return people; } };
+  const out = await enrollCheckedIn(s, mmr, cfg, { date: "11/13", by: "brian" });
+  assert.match(out, /Added 1 player checked in for \d{4}-11-13 to Nexus Balances, at 0 points\.\n3 already there\.\nBo Kim/);
+  assert.deepEqual(mmr.appended.map((r) => [r[1], r[2], r[4], r[5]]), [["Bo Kim", 0, "enroll", "22"]]);
+  assert.match(await enrollCheckedIn(s, mmr, cfg, { date: "11/13", by: "brian" }), /already on Nexus Balances/);
 });

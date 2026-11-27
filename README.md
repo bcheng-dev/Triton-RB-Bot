@@ -36,6 +36,7 @@ Free tier is 100,000 requests a day. A 40-person event uses about 40.
 | `/attendance` | organizers: the current event's list |
 | `/signups` | organizers: who signed up for an event, with ✅ for who has checked in. Takes an optional `date`; blank means the current or next event |
 | `/nexus-award` | organizers: give every player checked in for an event the same Nexus Points (`points`, optional `date` and `reason`). Each gets a ledger row; running it again for the same date and reason only reaches people who checked in since. Negative points take some away |
+| `/nexus-enroll` | organizers: put every player checked in for an event (optional `date`) on the Nexus Balances tab at 0 points, if they are not on the ledger yet. Each gets a 0-point ledger row with their Discord ID; anyone already there is left alone |
 
 **Who can use slash commands:** with `REQUIRED_ROLE_IDS` set, only members holding that
 role can use any slash command, `/rb-bot` included; everyone else is pointed to the

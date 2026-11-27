@@ -351,7 +351,7 @@ export async function awardCheckedIn(sheet, mmr, cfg, { points, date, reason, by
   if (!ledger?.writable) return ledger ? CANT_WRITE : "There is no Nexus Ledger tab on the Triton MMR sheet yet.";
   const tag = `Check-in award ${day}: ${why}`;
   const got = ledger.rows.filter((r) => r.source === tag);
-  const already = (p) => got.some((r) => (p.id && isTheirs(r.discordId, { id: p.id, username: "" })) ||
+  const already = (p) => got.some((r) => (p.id && isTheirs(r.discordId, { id: p.id, username: p.username || "" })) ||
     (!r.discordId && normName(r.player) === normName(p.name)));
   const due = people.filter((p) => !already(p));
   if (!due.length) return `Everyone checked in for ${day} already got **${why}**. Nothing was added.`;
@@ -371,4 +371,48 @@ export async function awardCheckedIn(sheet, mmr, cfg, { points, date, reason, by
   return `${n > 0 ? "Gave" : "Took"} **${pts(Math.abs(n))}** ${n > 0 ? "to" : "from"} ${due.length} player${due.length === 1 ? "" : "s"} checked in for ${day} (${why}).` +
     (skipped ? `\nSkipped ${skipped} who already got this award.` : "") +
     `\n${due.map((p) => p.name).sort().join(", ")}`.slice(0, 1500);
+}
+
+/** /nexus-enroll: put every player checked in for an event on the Nexus Balances
+    tab, with 0 points, if they are not on the ledger yet. Balances are totals of
+    the ledger, so this adds one 0-point row each, carrying their Discord ID, which
+    also ties their later points to their account. Players already on the ledger
+    (by Discord ID, or by name on a row with no ID) are left alone. */
+export async function enrollCheckedIn(sheet, mmr, cfg, { date, by }, now = new Date()) {
+  if (!mmr) return "Nexus Points are not set up on this bot yet (MMR_SHEET_ID is missing).";
+  const day = eventDay(cfg, date, now);
+  if (!day) return `I could not read the date "${date}". Use something like \`11/13\` or \`2026-11-13\`.`;
+  await sheet.ensureAttendanceTab();
+  const people = await sheet.checkedInPeople(day);
+  if (!people.length) return `Nobody is checked in for ${day}.`;
+
+  const ledger = await loadLedger(mmr, cfg.mmrSheetId);
+  if (!ledger?.writable) return ledger ? CANT_WRITE : "There is no Nexus Ledger tab on the Triton MMR sheet yet.";
+  const onLedger = (p) => ledger.rows.some((r) =>
+    (p.id && isTheirs(r.discordId, { id: p.id, username: p.username || "" })) ||
+    (normName(r.player) === normName(p.name) && (!r.discordId || !p.id)));
+  const seen = new Set();
+  const fresh = people.filter((p) => {
+    const k = p.id || normName(p.name);
+    if (!p.name || seen.has(k) || onLedger(p)) return false;
+    seen.add(k);
+    return true;
+  });
+  if (!fresh.length) return `Everyone checked in for ${day} is already on Nexus Balances. Nothing was added.`;
+
+  const rows = fresh.map((p) => {
+    const v = { date: day, player: p.name, points: 0, reason: `Added to Nexus Balances (by ${by})`, source: "enroll", "discord id": p.id };
+    return ledger.header.map((h) => v[h.trim().toLowerCase()] ?? "");
+  });
+  try {
+    await mmr.appendRows(LEDGER_TAB, rows);
+  } catch (err) {
+    if (String(err.message) === "SHEET_FORBIDDEN") return CANT_WRITE;
+    throw err;
+  }
+  await ensureBalances(mmr);
+  const skipped = people.length - fresh.length;
+  return `Added ${fresh.length} player${fresh.length === 1 ? "" : "s"} checked in for ${day} to Nexus Balances, at 0 points.` +
+    (skipped ? `\n${skipped} already there.` : "") +
+    `\n${fresh.map((p) => p.name).sort().join(", ")}`.slice(0, 1500);
 }

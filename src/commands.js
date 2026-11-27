@@ -50,6 +50,11 @@ export const commandList = ({ panelForEveryone = false } = {}) => [
       { name: "date", description: "Event date, like 11/13. Leave blank for the current or latest event", type: STRING },
       { name: "reason", description: "Shown in the ledger, like Volunteered. Defaults to Checked in", type: STRING, max_length: 80 }
     ] },
+  { name: "nexus-enroll", description: "Add everyone checked in to Nexus Balances at 0 points, if not there yet (organizers)", type: 1,
+    default_member_permissions: MANAGE_EVENTS,
+    options: [
+      { name: "date", description: "Event date, like 11/13. Leave blank for the current or latest event", type: STRING }
+    ] },
   { name: "signups", description: "Who signed up for an event (organizers)", type: 1,
     default_member_permissions: MANAGE_EVENTS,
     options: [

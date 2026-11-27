@@ -13,7 +13,7 @@ import {
   checkIn, amIIn, checkInFor, uncheck, attendance, signups,
   parseEvents, applyEvents, addEvent, removeEvent, listEvents, mySignups
 } from "./logic.js";
-import { myNexus, shopView, shopConfirm, shopRedeem, awardCheckedIn } from "./nexus.js";
+import { myNexus, shopView, shopConfirm, shopRedeem, awardCheckedIn, enrollCheckedIn } from "./nexus.js";
 
 function config(env) {
   const signupTab = env.SIGNUP_TAB || "Form Responses 1";
@@ -260,7 +260,7 @@ export default {
         return json({ type: R.MESSAGE, data: { ...panelMessage(cfg.opensMinutes, links), flags: EPHEMERAL } });
       }
       // PANEL_FOR_EVERYONE opens /panel to every member; the rest stay with officers.
-      const organizerOnly = ["event-add", "event-remove", "checkin-for", "uncheckin", "attendance", "signups", "nexus-award"]
+      const organizerOnly = ["event-add", "event-remove", "checkin-for", "uncheckin", "attendance", "signups", "nexus-award", "nexus-enroll"]
         .concat(panelForEveryone ? [] : ["panel"]);
       if (organizerOnly.includes(name) && !(await isOrganizer(body, env))) return reply("Officers only.");
 
@@ -268,6 +268,9 @@ export default {
       if (name === "events") return background(async () => listEvents(cfg));
       if (name === "mysignups") return background(() => mySignups(sheet, cfg, who(body)));
       if (name === "nexus") return background(() => myNexus(sheet, cfg, who(body), undefined, mmr));
+      if (name === "nexus-enroll") {
+        return background(() => enrollCheckedIn(sheet, mmr, cfg, { ...opts, by: who(body).username }));
+      }
       if (name === "nexus-award") {
         return background(() => awardCheckedIn(sheet, mmr, cfg, { ...opts, by: who(body).username }));
       }
